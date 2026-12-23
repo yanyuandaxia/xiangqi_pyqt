@@ -1,6 +1,6 @@
-from PyQt5.QtWidgets import QLabel
-from PyQt5.QtCore import QObject, QTimer, Qt
-from chess_logic import Side
+from qtpy.QtWidgets import QLabel
+from qtpy.QtCore import QObject, QTimer, Qt
+from .chess_logic import Side
 
 class ClockLabel(QLabel):
     """

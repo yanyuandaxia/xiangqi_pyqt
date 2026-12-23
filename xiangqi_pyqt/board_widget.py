@@ -4,11 +4,15 @@ Xiangqi Board Widget for PyQt5
 Renders the board and handles piece interaction
 """
 
-from PyQt5.QtWidgets import QWidget, QSizePolicy
-from PyQt5.QtCore import Qt, QRect, QPoint, pyqtSignal
-from PyQt5.QtGui import QPainter, QColor, QFont, QPen, QBrush, QFontMetrics
+from __future__ import annotations
 
-from chess_logic import ChessBoard, Piece, Side, PieceType
+import math
+
+from qtpy.QtWidgets import QWidget, QSizePolicy
+from qtpy.QtCore import Qt, QRect, QPoint, QPointF, Signal as pyqtSignal
+from qtpy.QtGui import QPainter, QColor, QFont, QPen, QBrush, QFontMetrics, QLinearGradient, QPolygonF
+
+from .chess_logic import ChessBoard, Piece, Side
 
 
 class BoardWidget(QWidget):
@@ -19,17 +23,14 @@ class BoardWidget(QWidget):
     piece_placed = pyqtSignal(int, int, object)  # Emitted when piece is placed in edit mode (file, rank, piece)
     
     # Colors
-    BOARD_COLOR = QColor(245, 222, 179)  # Wheat color
-    LINE_COLOR = QColor(0, 0, 0)
-    RED_PIECE_COLOR = QColor(200, 30, 30)
-    BLACK_PIECE_COLOR = QColor(20, 20, 20)
-    PIECE_BG_COLOR = QColor(255, 248, 220)  # Cornsilk
-    SELECTED_COLOR = QColor(0, 200, 0, 100)
-    LEGAL_MOVE_COLOR = QColor(0, 150, 0, 150)
-    LAST_MOVE_COLOR = QColor(255, 200, 0, 100)
-    EDIT_HIGHLIGHT_COLOR = QColor(100, 100, 255, 100)
-    HINT_COLOR = QColor(0, 100, 255, 150)  # Blue for hint
-    
+    LINE_COLOR = QColor("#744823")
+    RED_PIECE_COLOR = QColor("#b32023")
+    BLACK_PIECE_COLOR = QColor("#202838")
+    SELECTED_COLOR = QColor("#00865c")
+    LEGAL_MOVE_COLOR = QColor("#00865c")
+    LAST_MOVE_COLOR = QColor("#ed8b12")
+    HINT_COLOR = QColor("#075ed2")
+
     def __init__(self, parent=None):
         super().__init__(parent)
         self.board = ChessBoard()
@@ -47,16 +48,16 @@ class BoardWidget(QWidget):
         self.edit_piece: Piece | None = None  # Piece to place in edit mode
         
         # Layout
-        self.margin = 40
         self.cell_size = 60
         
-        self.setMinimumSize(600, 680)
+        self.setMinimumSize(334, 360)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
         self.setMouseTracking(True)
     
     def set_board(self, board: ChessBoard):
         """Set the chess board"""
         self.board = board
+        self.last_move = self.hint_move = None
         self.selected_pos = None
         self.legal_moves = []
         self.update()
@@ -68,14 +69,9 @@ class BoardWidget(QWidget):
     
     def _calculate_layout(self):
         """Calculate board layout based on widget size"""
-        available_width = self.width() - 2 * self.margin
-        available_height = self.height() - 2 * self.margin
-        
-        # Board is 9 wide, 10 tall (but 8 and 9 cells)
-        cell_w = available_width // 8
-        cell_h = available_height // 9
-        self.cell_size = min(cell_w, cell_h)
-        
+        # The frame, outer pieces and coordinates scale together.
+        self.cell_size = max(1, int(min(self.width() / 9.55, self.height() / 10.65)))
+
         # Center the board
         board_width = self.cell_size * 8
         board_height = self.cell_size * 9
@@ -114,22 +110,29 @@ class BoardWidget(QWidget):
         self._draw_board(painter)
         self._draw_highlights(painter)
         self._draw_pieces(painter)
+        if self.hint_move:
+            self._draw_hint(painter)
+        painter.end()
     
     def _draw_board(self, painter: QPainter):
         """Draw the board grid"""
-        # Background
-        bg_rect = QRect(
-            self.offset_x - 20,
-            self.offset_y - 20,
-            self.cell_size * 8 + 40,
-            self.cell_size * 9 + 40
-        )
-        painter.fillRect(bg_rect, self.BOARD_COLOR)
-        
-        # Draw grid lines
-        pen = QPen(self.LINE_COLOR, 2)
-        painter.setPen(pen)
-        
+        cell = self.cell_size
+        padding = int(cell * .72)
+        frame = QRect(self.offset_x - padding, self.offset_y - padding,
+                      8 * cell + 2 * padding, 9 * cell + 2 * padding)
+        wood = QLinearGradient(QPointF(frame.topLeft()), QPointF(frame.bottomRight()))
+        wood.setColorAt(0, QColor("#f4c88f"))
+        wood.setColorAt(.50, QColor("#ffe3b2"))
+        wood.setColorAt(1, QColor("#edba7e"))
+        painter.setBrush(QBrush(wood))
+        painter.setPen(QPen(QColor("#88522c"), 3))
+        painter.drawRoundedRect(frame, 9, 9)
+        painter.setBrush(Qt.NoBrush)
+        painter.setPen(QPen(QColor("#b47b42"), 1))
+        painter.drawRoundedRect(frame.adjusted(5, 5, -5, -5), 5, 5)
+        painter.setPen(QPen(self.LINE_COLOR, 1.35))
+        painter.drawRect(self.offset_x - 4, self.offset_y - 4, 8 * cell + 8, 9 * cell + 8)
+
         # Horizontal lines
         for rank in range(10):
             y = self.offset_y + (9 - rank) * self.cell_size
@@ -161,15 +164,27 @@ class BoardWidget(QWidget):
         self._draw_palace_diagonals(painter, 3, 0, 5, 2)  # Red palace
         self._draw_palace_diagonals(painter, 3, 7, 5, 9)  # Black palace
         
-        # River text
-        font = QFont("SimHei", int(self.cell_size * 0.3))
+        # Traditional pawn and cannon intersection marks.
+        gap, arm = max(2, cell // 18), max(3, cell // 9)
+        for rank in (2, 3, 6, 7):
+            for file in ((1, 7) if rank in (2, 7) else (0, 2, 4, 6, 8)):
+                p = self._board_to_screen(file, rank)
+                for dx in (-1, 1):
+                    if not self.offset_x <= p.x() + dx * arm <= self.offset_x + 8 * cell:
+                        continue
+                    for dy in (-1, 1):
+                        corner = p + QPoint(dx * gap, dy * gap)
+                        painter.drawLine(corner, corner + QPoint(dx * arm, 0))
+                        painter.drawLine(corner, corner + QPoint(0, dy * arm))
+
+        font = QFont("KaiTi")
+        font.setPixelSize(int(cell * .44))
+        font.setBold(True)
         painter.setFont(font)
         painter.setPen(self.LINE_COLOR)
         
         river_y = self.offset_y + 4.5 * self.cell_size
         
-        # 楚河
-        text1 = "楚  河"
         if self.flipped:
             text1, text2 = "汉  界", "楚  河"
         else:
@@ -207,53 +222,59 @@ class BoardWidget(QWidget):
         """Draw selection and legal move highlights"""
         radius = int(self.cell_size * 0.45)
         
-        # Hint move highlight (blue arrow)
-        if self.hint_move:
-            ff, fr, tf, tr = self.hint_move
-            from_pos = self._board_to_screen(ff, fr)
-            to_pos = self._board_to_screen(tf, tr)
-            
-            # Draw hint circles
-            painter.setBrush(QBrush(self.HINT_COLOR))
-            painter.setPen(Qt.NoPen)
-            painter.drawEllipse(from_pos, radius, radius)
-            painter.drawEllipse(to_pos, radius, radius)
-            
-            # Draw arrow line
-            painter.setPen(QPen(self.HINT_COLOR, 4))
-            painter.drawLine(from_pos, to_pos)
-        
-        # Last move highlight
+        painter.setBrush(Qt.NoBrush)
         if self.last_move:
-            painter.setBrush(QBrush(self.LAST_MOVE_COLOR))
-            painter.setPen(Qt.NoPen)
             ff, fr, tf, tr = self.last_move
-            for f, r in [(ff, fr), (tf, tr)]:
-                pos = self._board_to_screen(f, r)
-                painter.drawEllipse(pos, radius, radius)
-        
-        # Selected piece highlight
+            painter.setPen(QPen(self.LAST_MOVE_COLOR, max(3, self.cell_size // 14)))
+            painter.drawEllipse(self._board_to_screen(ff, fr), radius // 2, radius // 2)
+            painter.drawEllipse(self._board_to_screen(tf, tr), radius, radius)
         if self.selected_pos:
-            painter.setBrush(QBrush(self.SELECTED_COLOR))
-            painter.setPen(Qt.NoPen)
-            pos = self._board_to_screen(*self.selected_pos)
-            painter.drawEllipse(pos, radius, radius)
-        
-        # Legal moves
-        small_radius = int(self.cell_size * 0.15)
+            painter.setPen(QPen(self.SELECTED_COLOR, max(3, self.cell_size // 14)))
+            painter.drawEllipse(self._board_to_screen(*self.selected_pos), radius, radius)
         for f, r in self.legal_moves:
             pos = self._board_to_screen(f, r)
             if self.board.get_piece(f, r):
-                # Capture indicator
                 painter.setBrush(Qt.NoBrush)
-                painter.setPen(QPen(self.LEGAL_MOVE_COLOR, 3))
+                painter.setPen(QPen(self.LEGAL_MOVE_COLOR, max(3, self.cell_size // 16)))
                 painter.drawEllipse(pos, radius, radius)
             else:
-                # Move indicator
-                painter.setBrush(QBrush(self.LEGAL_MOVE_COLOR))
-                painter.setPen(Qt.NoPen)
-                painter.drawEllipse(pos, small_radius, small_radius)
-    
+                painter.setBrush(self.LEGAL_MOVE_COLOR)
+                painter.setPen(QPen(QColor("#ffffff"), 1.5))
+                painter.drawEllipse(pos, self.cell_size // 7, self.cell_size // 7)
+
+    def _draw_hint(self, painter):
+        """Draw above the pieces. Leave the glyphs clear, even for adjacent captures."""
+        ff, fr, tf, tr = self.hint_move
+        source = self._board_to_screen(ff, fr)
+        target = self._board_to_screen(tf, tr)
+        cell = self.cell_size
+        delta = target - source
+        length = math.hypot(delta.x(), delta.y())
+        if not length:
+            return
+        capture = self.board.get_piece(tf, tr) is not None
+        painter.save()
+        for pos, radius in ((source, .46), (target, .46 if capture else .32)):
+            r = int(cell * radius)
+            painter.setBrush(Qt.NoBrush)
+            painter.setPen(QPen(QColor("#ffffff"), cell * .115))
+            painter.drawEllipse(pos, r, r)
+            painter.setPen(QPen(self.HINT_COLOR, cell * .073))
+            painter.drawEllipse(pos, r, r)
+
+        painter.translate(source)
+        painter.rotate(math.degrees(math.atan2(delta.y(), delta.x())))
+        painter.scale(cell, cell)
+        tip = length / cell - (.34 if capture else .03)
+        head = tip - min(.32, (tip - .33) * .72)
+        arrow = QPolygonF([QPointF(.36, -.059), QPointF(head, -.059),
+                           QPointF(head, -.18), QPointF(tip, 0), QPointF(head, .18),
+                           QPointF(head, .059), QPointF(.36, .059)])
+        painter.setPen(QPen(QColor("white"), .034, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        painter.setBrush(self.HINT_COLOR)
+        painter.drawPolygon(arrow)
+        painter.restore()
+
     def _draw_pieces(self, painter: QPainter):
         """Draw all pieces on the board"""
         for rank in range(10):
@@ -267,21 +288,24 @@ class BoardWidget(QWidget):
         pos = self._board_to_screen(file, rank)
         radius = int(self.cell_size * 0.42)
         
-        # Piece background
-        painter.setBrush(QBrush(self.PIECE_BG_COLOR))
-        if piece.side == Side.RED:
-            painter.setPen(QPen(self.RED_PIECE_COLOR, 2))
-        else:
-            painter.setPen(QPen(self.BLACK_PIECE_COLOR, 2))
+        # Slightly raised ivory pieces with a contrasting engraved rim.
+        ink = self.RED_PIECE_COLOR if piece.side == Side.RED else self.BLACK_PIECE_COLOR
+        painter.setPen(Qt.NoPen)
+        painter.setBrush(QColor("#ae7745"))
+        painter.drawEllipse(pos + QPoint(0, max(2, radius // 9)), radius, radius)
+        face = QLinearGradient(pos.x(), pos.y() - radius, pos.x(), pos.y() + radius)
+        face.setColorAt(0, QColor("#fffdf2"))
+        face.setColorAt(1, QColor("#ffedc5"))
+        painter.setBrush(QBrush(face))
+        painter.setPen(QPen(ink, max(1.4, self.cell_size * .033)))
         painter.drawEllipse(pos, radius, radius)
-        
-        # Inner circle
-        inner_radius = int(radius * 0.85)
+        inner_radius = int(radius * .86)
+        painter.setPen(QPen(ink, 1))
         painter.drawEllipse(pos, inner_radius, inner_radius)
-        
-        # Piece text
         text = piece.to_chinese()
-        font = QFont("SimHei", int(self.cell_size * 0.35), QFont.Bold)
+        font = QFont("KaiTi")
+        font.setPixelSize(int(self.cell_size * .53))
+        font.setBold(True)
         painter.setFont(font)
         
         if piece.side == Side.RED:
@@ -303,7 +327,7 @@ class BoardWidget(QWidget):
         if not self.interaction_enabled and not self.edit_mode:
             return
             
-        pos = self._screen_to_board(event.x(), event.y())
+        pos = self._screen_to_board(event.pos().x(), event.pos().y())
         if pos is None:
             if not self.edit_mode:
                 self.selected_pos = None
@@ -315,7 +339,7 @@ class BoardWidget(QWidget):
         
         # Edit mode handling
         if self.edit_mode:
-            if event.button() == Qt.LeftButton:
+            if event.button() == Qt.LeftButton and self.edit_piece is not None:
                 # Place piece
                 self.board.set_piece(file, rank, self.edit_piece)
                 self.piece_placed.emit(file, rank, self.edit_piece)

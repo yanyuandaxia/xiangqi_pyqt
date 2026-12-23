@@ -1,164 +1,95 @@
 # 中国象棋 GUI
 
-![图标](xiangqi_pyqt.png)
+一款支持 Windows、Linux 和 macOS 的桌面象棋程序。可以双人对弈、与引擎下棋、让引擎自我对弈，也可以摆残局、阅读棋谱和分析走法。
 
-![界面截图](program.png)
+![对局分析与走法提示](https://raw.githubusercontent.com/yanyuandaxia/xiangqi_pyqt/main/program.png)
 
-一个基于 PyQt5 开发的多平台（Windows/Linux/MacOS）中国象棋图形界面程序，可使用 [皮卡鱼 (Pikafish)](https://github.com/official-pikafish/Pikafish) 或其他支持UCI协议的引擎。
+## 安装
 
-## 功能特性
+### 桌面版
 
-### 对弈功能
+从 [GitHub Releases](https://github.com/yanyuandaxia/xiangqi_pyqt/releases) 下载对应系统和 CPU 的压缩包，解压后运行其中的程序。新版工作流生成的桌面版包含皮卡鱼和配套权重。可用同一版本的 `SHA256SUMS.txt` 核对下载文件。
 
-- **人机对弈**：与皮卡鱼引擎进行对弈，可调节引擎思考时间
-- **人人对弈**：支持双人本地对弈
-- **引擎对战**：支持引擎自我对弈
+| 平台 | Intel / AMD 64 位 | ARM 64 位 |
+| --- | --- | --- |
+| Windows | `windows-x64.zip` | `windows-arm64.zip` |
+| Linux | `linux-x64.tar.gz` | `linux-arm64.tar.gz` |
+| macOS | `macos-x64.tar.gz` | `macos-arm64.tar.gz` |
 
-### 棋盘操作
+表中是文件名后缀。Apple 芯片请选择 `macos-arm64`。不提供 32 位构建。Linux 使用 Ubuntu 24.04 构建，建议使用相同或更新的运行库，并安装中文字体与 Qt 所需的 XCB 组件。桌面包没有配置商业代码签名或 Apple 公证。
 
-- **翻转棋盘**：切换红方/黑方视角
-- **走法提示**：引擎分析当前局面并给出建议走法及评分，左侧展示胜率条
-- **悔棋功能**：撤销走法，支持智能悔棋（人机对弈时自动撤销引擎的走法）
-- **上一步/下一步**：浏览历史走法
+### Python 版
 
-### 局面编辑
-
-- **棋盘编辑器**：自由摆放棋子，设置任意局面
-- **导入/导出 FEN**：支持 FEN 格式的局面导入导出
-- **清空棋盘**：一键清空所有棋子
-- **初始局面**：快速恢复到开局位置
-
-### 棋谱管理
-
-- **棋谱面板**：合并“打开/保存”为“棋谱”入口
-- **保存棋谱**：导出对局为 PGN 格式文件
-- **打开棋谱**：导入 PGN 格式的棋谱文件
-- **走法记录**：实时显示中文着法记录，支持点击跳转
-
-### 游戏控制
-
-- **自动思考**：开始/恢复引擎自动走棋（尤其在停止或暂停后）
-- **停止思考**：强制停止引擎思考，并暂停后续的自动走棋
-- **和棋判定**：自动检测三次重复局面、六十回合无吃子等和棋条件
-- **将死/困毙检测**：自动判断胜负
-
-### 引擎控制
-
-- **启动行为**：程序启动时默认暂停引擎，需点击"自动思考"开始
-- **交互保护**：引擎思考期间无法执行悔棋、跳转等改变盘面的操作
-- **停止行为**：点击"停止思考"会立即终止引擎运算，并允许用户操作棋盘
-
-### 引擎信息
-
-- 状态栏右侧单行显示引擎搜索深度、评分、速度、主变
-- 主变显示在对局记录下方
-
-### 分析模式
-
-- **分析入口**：点击“分析”弹出模式选择（实时分析 / 分析对局记录）
-- **实时分析**：每走一步即时分析当前局面
-- **分析对局记录**：对整盘棋进行后台分析，生成分数走势图
-- **分数图表**：可视化展示红黑双方的优劣势变化（左侧区域为黑方优势，右侧为红方优势）
-- **快速跳转**：点击图表上的数据点可直接跳转到对应的棋局位置
-- **分析结果**：支持读取/存储分析结果（包含对局记录与分数）
-
-### 计时功能
-
-- **对局计时**：提供红黑双方独立的计时器，位于棋盘上下方
-- **自动启停**：对局开始走子后自动开始计时，轮换走子自动切换
-- **灵活控制**：支持手动隐藏/显示计时器，分析模式下自动暂停
-
-### 对局记录与引擎行为
-
-- 引擎思考时切换对局记录会排队，待引擎完成后再切换
-- 跳转到历史局面后，轮到引擎也不会自动走棋，需玩家下一步走棋才恢复
-
-
-## 安装与运行
-
-### 依赖
-
-- Python 3.8+
-- PyQt5
-
-### 安装依赖
-
-```
-pip install PyQt5
-```
-
-### 运行程序
-
-```
-python main.py
-```
-
-### 打包说明
-
-使用 PyInstaller 将程序打包为单个可执行文件（包含引擎和资源文件）：
-
-**准备工作：**
-1. 确保已下载 [Pikafish](https://github.com/official-pikafish/Pikafish/releases) 引擎
-2. 将 `pikafish.nnue` 放在项目根目录
-3. 将引擎可执行文件放在以下位置之一（根据您的系统）：
-   - Linux: `Linux/pikafish-avx2` 或项目根目录下的 `pikafish`
-   - Windows: `Windows/pikafish-avx2.exe` 或项目根目录下的 `pikafish.exe`
-   - MacOS: `MacOS/pikafish-apple-silicon` 或项目根目录下的 `pikafish`
-
-**执行打包：**
+Python 版使用 Python 3.10 及以上版本、QtPy 和 PyQt6。PyPI 首次发布后可运行以下命令。
 
 ```bash
-pyinstaller xiangqi.spec
+python -m pip install xiangqi-pyqt
+xiangqi-pyqt
 ```
 
-打包成功后，可执行文件将生成在 `dist` 目录下。该文件是独立的，无需额外文件即可运行。
-(MacOS中可能需要运行
+pip 会根据当前 Python 的操作系统和 CPU 架构选择对应的 wheel。每个 wheel 内含皮卡鱼、配套的 `pikafish.nnue` 和许可文件。安装后运行 `xiangqi-pyqt` 或 `python -m xiangqi_pyqt` 即可直接使用走法提示、人机对弈和分析，首次启动无需下载文件或配置 PATH。仍可在“设置”中指定其他象棋 UCI 引擎。
+
+| 系统 | x86-64 | ARM64 |
+| --- | --- | --- |
+| Windows | `win_amd64` | `win_arm64` |
+| Linux | `manylinux_2_38_x86_64` | `manylinux_2_39_aarch64` |
+| macOS | `macosx_10_15_x86_64` | `macosx_11_0_arm64` |
+
+以上为 wheel 的平台标记，系统还需满足 PyQt6 和 Qt 的运行要求。源码发行包（sdist）包含所有目标的引擎和一份共享权重，pip 从中构建时只安装当前平台所需的版本。用户设置保存在系统配置目录的 `xiangqi-pyqt/settings.json` 中。
+
+## 对弈与分析
+
+| 操作 | 用法 |
+| --- | --- |
+| 走棋 | 点击己方棋子，再点击落点。绿色圆点表示可走位置，绿色圆环表示可吃子，橙色标记表示上一着。 |
+| 走法提示 · H | 引擎就绪后，即使暂停自动走棋也可以请求提示。蓝色箭头指向落点，右上方显示中文走法、坐标、走棋方评分和主变。提示不会代替玩家走棋。 |
+| 自动思考 | 程序启动时暂停。人机对弈中，手动走出第一着后引擎可以应答。需要引擎先走或开始自我对弈时，点击“自动思考”。 |
+| 停止思考 · Esc | 取消当前搜索、实时分析和后续自动走棋。可以手动操作棋盘，点击“自动思考”恢复。 |
+| 上一步 / 下一步 · ← / → | 浏览棋谱并暂停自动走棋。回合号右对齐，红黑方与每个着法字符分列显示，数字和汉字占相同列宽。单击记录或图表中的点可跳转。浏览保留后续评分，改走时才删除原分支。 |
+| 悔棋 · Ctrl+Z | 删除最近一着。人机对弈中，若引擎已应答，一并撤销上一手玩家走法。 |
+| 新游戏 · Ctrl+N | 清空当前棋局，取消旧局的引擎请求。 |
+| 翻转 · F | 同步翻转棋盘、胜率条和计时器。 |
+| 编辑 | 选择棋子后左键放置，右键移除。支持清空、恢复初始局面、设置先行方及导入导出 FEN。取消时恢复原局。 |
+| 棋谱 | 导入或导出中文纵线格式、ICCS 格式的 PGN。导入遇到无效局面或走法时保留原局。 |
+| 计时 | 两方分别计时，浏览历史、编辑、整局分析和终局时暂停。 |
+
+“设置”可分别配置红黑双方、引擎路径、线程数、思考时间和搜索深度。时间与深度可同时设置，达到任一限制即停止。0 表示该项不限，至少要指定一项限制。
+
+“分析”支持实时分析和整局分析，也可以保存或读取包含初始局面、走法和分数的 JSON 文件。实时分析优先让出引擎供对弈使用，来不及评估的位置在图中留空。整局分析包含回看时尚未走到的后续着法。图表正分代表红方占优，负分代表黑方占优。左侧胜率条使用引擎返回的胜和负数据，双方各计一半和棋概率。
+
+程序自动检测将死、困毙、三次重复以及连续 120 着无吃子且无兵卒移动。对长将采用重复将军局面的简化判断。
+
+## 本地验证与打包
+
+```bash
+python -m pip install -r requirements-build.txt
+python -m unittest -v
+python prepare_engine.py
+python main.py --smoke-test
+python -m PyInstaller xiangqi.spec
 ```
-xattr -cr path/to/myapp-macos
-```
-以解除隔离)
-### 游戏与引擎设置
 
-1. **引擎路径**：选择 UCI 协议引擎的可执行文件（如 Pikafish）
-2. **思考时间**：设置引擎每一步的思考时间限制（毫秒）
-   - 设置为 0 表示不限时间（仅受深度限制）
-3. **思考深度**：设置引擎搜索的最大深度
-   - 设置为 0 表示不限深度
-4. **线程数**：设置引擎使用的 CPU 线程数
+`prepare_engine.py` 使用 7-Zip 或 bsdtar 解压经 SHA-256 校验的上游发行包。它提供 Windows x64、Linux x64 及 macOS 两种架构的引擎。Windows ARM64 和 Linux ARM64 另需按工作流中 `engines` 任务的步骤从同一版本源码编译，将结果放在 `build/engines/<平台>-arm64/pikafish[.exe]`。配套权重位于 `build/engines/pikafish.nnue`。不要混用旧权重。旧源码附带的 AVX2 引擎仅在检测到 CPU 支持时作为后备。
 
-*注意：思考时间与深度可以同时设置，引擎将在达到任一条件时停止思考。*
+在 Git 仓库中准备好当前架构的引擎、权重和许可文件后，运行 `python -m pip install .` 即可安装本机版本。用 `python -m build --wheel` 可单独构建该平台的 wheel。生成完整 sdist 时需要先备齐上表中的六个目标。构建脚本会检查资源是否齐全及权重校验值，缺失时停止构建。
 
-## 文件说明
+## GitHub Actions 发布
 
-| 文件                | 说明               |
-| ------------------- | ------------------ |
-| `main.py`         | 程序入口           |
-| `main_window.py`  | 主窗口界面逻辑     |
-| `board_widget.py` | 棋盘绘制与交互组件 |
-| `chess_logic.py`  | 象棋规则与走法验证 |
-| `move_history.py` | 走法记录组件       |
-| `uci_engine.py`   | UCI 引擎通信接口   |
-| `analysis_chart.py` | 局势分析图表组件 |
-| `win_rate_bar.py` | 胜率条组件 |
-| `clock_widget.py` | 计时器组件 |
-| `settings.json`   | 用户设置配置文件   |
+[构建与发布工作流](https://github.com/yanyuandaxia/xiangqi_pyqt/blob/main/.github/workflows/build-and-release.yml)提供两种触发方式。
 
-## 操作说明
+- 从 Actions 页面手动执行 **Build and release** 时，只生成测试构件。
+- 向仓库推送形如 `v1.1.0` 的三段式版本标签时，工作流提取版本号，构建包含引擎的 Python 源码包，再在六个目标系统上分别构建 wheel 和桌面包。每台运行器会安装对应 wheel，在源码目录外用内置引擎请求提示，并执行单元测试、桌面程序架构核验和真实提示测试。全部成功后才创建 GitHub Release，附带六个 wheel、一个源码包、六个桌面包和 SHA-256 清单。
 
-### 走子
+### 启用 PyPI 自动发布
 
-- 点击己方棋子选中，再点击目标位置走子
-- 绿色圆点表示可走位置，绿色圆圈表示可吃子位置
+GitHub Release 可独立使用。需要同步发布 Python 包时，请先按 [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/) 配置一次。
 
-### 编辑模式
+1. 在 GitHub 仓库的 Settings → Environments 中创建 `pypi` 环境，可按需启用审核。
+2. 在 PyPI 设置待发布项目或已有项目的可信发布者。项目名填 `xiangqi-pyqt`，GitHub 所有者填 `yanyuandaxia`，仓库填 `xiangqi_pyqt`，工作流文件名填 `build-and-release.yml`，环境名填 `pypi`。
+3. 在 GitHub 仓库 Settings → Secrets and variables → Actions → Variables 添加仓库变量 `PUBLISH_TO_PYPI`，值填 `true`。
 
-- 左键点击棋盘放置选中的棋子
-- 右键点击棋盘删除棋子
-
-### 快捷操作
-
-- 双击走法记录可跳转到对应局面
+启用后，正式标签对应的 GitHub Release 发布成功才会触发 PyPI 上传。上传使用同一次构建的六个 wheel 和源码包，只给发布任务授予 OIDC 权限。无需配置 PyPI API 令牌。
 
 ## 许可证
 
-GPLv3 License
+客户端采用 [GPLv3](https://github.com/yanyuandaxia/xiangqi_pyqt/blob/main/LICENSE)。桌面包和 Python 安装包均使用 [Pikafish 2026-09-06](https://github.com/official-pikafish/Pikafish/releases/tag/Pikafish-2026-09-06) 及其[对应源代码](https://github.com/official-pikafish/Pikafish/tree/4c17cee11f888ae1d48a9494f2e2239f019f0a1f)。引擎与权重的许可说明随包提供，分别见 `Copying.txt` 和 `NNUE-License.md`。权重的商业使用须遵守其单独授权条款。通过 pip 安装后，两个许可文件均在包内的 `xiangqi_pyqt/engine/` 目录中。

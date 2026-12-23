@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling>=1.27", "hatch-vcs>=0.4"]
+build-backend = "hatchling.build"
+
+[project]
+name = "xiangqi-pyqt"
+dynamic = ["version"]
+description = "中国象棋桌面客户端，支持 UCI 引擎、走法提示和棋谱分析"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "GPL-3.0-only AND LicenseRef-Pikafish-NNUE"
+license-files = ["LICENSE"]
+authors = [{name = "yanyuandaxia"}]
+keywords = ["xiangqi", "chinese-chess", "pyqt", "pikafish"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "Operating System :: Microsoft :: Windows",
+    "Operating System :: POSIX :: Linux",
+    "Operating System :: MacOS",
+    "Topic :: Games/Entertainment :: Board Games",
+]
+dependencies = ["QtPy>=2.4.3,<3", "PyQt6>=6.10.2,<7"]
+
+[project.gui-scripts]
+xiangqi-pyqt = "xiangqi_pyqt.main:main"
+
+[project.urls]
+Homepage = "https://github.com/yanyuandaxia/xiangqi_pyqt"
+Issues = "https://github.com/yanyuandaxia/xiangqi_pyqt/issues"
+Releases = "https://github.com/yanyuandaxia/xiangqi_pyqt/releases"
+
+[tool.hatch.version]
+source = "vcs"
+fallback-version = "0.0.0"
+
+[tool.hatch.build.hooks.custom]
+path = "hatch_build.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["xiangqi_pyqt"]
+
+[tool.hatch.build.targets.sdist]
+only-include = ["xiangqi_pyqt", "main.py", "LICENSE", "README.md", "pyproject.toml", "hatch_build.py"]

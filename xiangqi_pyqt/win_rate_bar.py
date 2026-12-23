@@ -5,9 +5,9 @@ Displays the win/draw/loss probability for red and black sides based on engine e
 """
 
 import math
-from PyQt5.QtWidgets import QWidget, QVBoxLayout, QFrame, QSizePolicy
-from PyQt5.QtCore import Qt
-from PyQt5.QtGui import QPainter, QColor, QLinearGradient, QFont, QPen
+from qtpy.QtWidgets import QWidget, QVBoxLayout, QFrame, QSizePolicy
+from qtpy.QtCore import Qt
+from qtpy.QtGui import QPainter, QColor, QLinearGradient, QFont, QPen
 
 
 class WinRateBar(QWidget):
@@ -142,7 +142,7 @@ class _WinRateBarCanvas(QWidget):
         
         # Smooth animation
         if self._animation_timer is None:
-            from PyQt5.QtCore import QTimer
+            from qtpy.QtCore import QTimer
             self._animation_timer = QTimer(self)
             self._animation_timer.timeout.connect(self._animate)
         

@@ -1,80 +1,52 @@
 # -*- mode: python ; coding: utf-8 -*-
-import sys
+"""Build one native executable, using only project-local engine resources."""
 import os
+from pathlib import Path
+import sys
 
-block_cipher = None
+root = Path(SPECPATH).resolve()
+sys.path.insert(0, str(root))
+from xiangqi_pyqt.resource_path import get_platform_target, local_engine_candidates
 
-# 1. 定义默认文件名变量
-exe_name = 'xiangqi_pyqt'
+target = get_platform_target()
+requested = os.environ.get("XIANGQI_TARGET")
+if not target or (requested is not None and requested != target):
+    raise SystemExit(f"Cannot build {requested!r} with this Python ({target or 'unsupported platform'})")
 
-# Determine engine path and exe name based on platform
-engine_bin = []
+assets = root / "build" / "engines"
+candidates = local_engine_candidates(root)
+engine = next(candidates)
+weights = assets / "pikafish.nnue"
+if requested is None and not engine.is_file():
+    # Local builds may use the original, CPU-compatible engine/NNUE pair.
+    engine = next((file for file in candidates if file.is_file()), engine)
+    weights = root / "pikafish.nnue"
 
-if sys.platform == 'win32':
-    # Windows 平台配置
-    exe_name = 'xiangqi-pyqt-windows' # 自动生成 .exe 后缀
-    if os.path.exists('Windows/pikafish-avx2.exe'):
-        engine_bin = [('Windows/pikafish-avx2.exe', 'Windows')]
-    elif os.path.exists('pikafish.exe'):
-        engine_bin = [('pikafish.exe', '.')]
+for file in (engine, weights):
+    if not file.is_file() or not file.stat().st_size:
+        raise SystemExit(f"Missing build input for {target}: {file}")
 
-elif sys.platform == 'darwin':
-    # macOS 平台配置
-    exe_name = 'xiangqi-pyqt-macos'
-    if os.path.exists('MacOS/pikafish-apple-silicon'):
-        engine_bin = [('MacOS/pikafish-apple-silicon', 'MacOS')]
-    elif os.path.exists('pikafish'):
-        engine_bin = [('pikafish', '.')]
-
-else: 
-    # Linux 平台配置
-    exe_name = 'xiangqi-pyqt-linux'
-    if os.path.exists('Linux/pikafish-avx2'):
-        engine_bin = [('Linux/pikafish-avx2', 'Linux')]
-    elif os.path.exists('pikafish'):
-        engine_bin = [('pikafish', '.')]
-
-# Add nnue if exists
-datas = [('xiangqi_pyqt.png', '.')]
-if os.path.exists('pikafish.nnue'):
-    datas.append(('pikafish.nnue', '.'))
+datas = [(str(root / "xiangqi_pyqt" / "xiangqi_pyqt.png"), "."), (str(weights), ".")]
+for license_name in ("Copying.txt", "NNUE-License.md"):
+    if (assets / license_name).is_file():
+        datas.append((str(assets / license_name), "."))
 
 a = Analysis(
-    ['main.py'],
-    pathex=[],
-    binaries=engine_bin,
+    [str(root / "main.py")],
+    pathex=[str(root)],
+    binaries=[(str(engine), ".")],
     datas=datas,
-    hiddenimports=[],
-    hookspath=[],
-    hooksconfig={},
-    runtime_hooks=[],
-    excludes=[],
-    win_no_prefer_redirects=False,
-    win_private_assemblies=False,
-    cipher=block_cipher,
-    noarchive=False,
 )
-pyz = PYZ(a.pure, a.zipped_data, cipher=block_cipher)
-
+pyz = PYZ(a.pure)
+icon = root / "xiangqi_pyqt.ico"
 exe = EXE(
     pyz,
     a.scripts,
     a.binaries,
-    a.zipfiles,
     a.datas,
     [],
-    # 2. 这里使用动态定义的变量，而不是写死的字符串
-    name=exe_name,
-    debug=False,
-    bootloader_ignore_signals=False,
-    strip=False,
-    upx=True,
-    upx_exclude=[],
-    runtime_tmpdir=None,
+    name=f"xiangqi-pyqt-{target}",
     console=False,
-    disable_windowed_traceback=False,
-    argv_emulation=False,
-    target_arch=None,
-    codesign_identity=None,
-    entitlements_file=None,
+    upx=False,
+    icon=str(icon) if sys.platform == "win32" and icon.is_file() else None,
 )

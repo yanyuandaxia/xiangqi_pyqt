@@ -4,6 +4,8 @@ Xiangqi (Xiangqi) Board Logic Module
 Handles board state, move validation, and FEN parsing
 """
 
+from __future__ import annotations
+
 from typing import Optional
 from dataclasses import dataclass
 from enum import Enum
@@ -82,18 +84,20 @@ class ChessBoard:
         self.position_history: list[list[list[Optional[Piece]]]] = []
         self.check_history: list[tuple[str, bool]] = []  # (position_key, is_check) for perpetual check detection
         self.position_key_history: list[str] = []  # position keys for repetition detection
+        self._undo_history: list[tuple[int, Optional[list[tuple[str, bool]]]]] = []
         self.halfmove_clock: int = 0
         self.fullmove_number: int = 1
         
         self.load_fen(STARTING_FEN)
     
     def copy(self) -> 'ChessBoard':
-        """Create a deep copy of the board"""
+        """Copy playable state. Undo snapshots are read-only until restored."""
         new_board = ChessBoard.__new__(ChessBoard)
         new_board.board = copy.deepcopy(self.board)
         new_board.current_side = self.current_side
         new_board.move_history = self.move_history.copy()
-        new_board.position_history = []
+        new_board.position_history = self.position_history.copy()
+        new_board._undo_history = self._undo_history.copy()
         new_board.check_history = self.check_history.copy()
         new_board.position_key_history = self.position_key_history.copy()
         new_board.halfmove_clock = self.halfmove_clock
@@ -101,56 +105,98 @@ class ChessBoard:
         return new_board
     
     def load_fen(self, fen: str) -> bool:
-        """Load position from FEN string"""
-        parts = fen.split()
-        if len(parts) < 1:
+        """Validate the entire FEN before replacing the current game."""
+        if not isinstance(fen, str):
             return False
-        
-        # Clear board
-        self.board = [[None] * self.FILES for _ in range(self.RANKS)]
-        self.move_history = []
-        self.position_history = []
-        self.check_history = []
-        self.position_key_history = []
-        
-        # Parse piece placement
+        parts = fen.split()
+        if not 1 <= len(parts) <= 6 or any(field != '-' for field in parts[2:4]):
+            return False
+        side = parts[1] if len(parts) >= 2 else 'w'
+        if side not in ('w', 'r', 'b'):
+            return False
+        if any(not (field.isascii() and field.isdecimal()) for field in parts[4:]):
+            return False
+        try:
+            halfmove = int(parts[4]) if len(parts) >= 5 else 0
+            fullmove = int(parts[5]) if len(parts) >= 6 else 1
+        except ValueError:
+            return False
+
         ranks = parts[0].split('/')
         if len(ranks) != self.RANKS:
             return False
-        
-        for rank_idx, rank_str in enumerate(ranks):
-            file_idx = 0
-            real_rank = self.RANKS - 1 - rank_idx  # FEN starts from top (rank 9)
-            
-            for char in rank_str:
-                if char.isdigit():
-                    file_idx += int(char)
+        board = []
+        for placement in reversed(ranks):
+            row = []
+            for char in placement:
+                if char in '123456789':
+                    row.extend([None] * int(char))
                 else:
                     piece = Piece.from_char(char)
-                    if piece and file_idx < self.FILES:
-                        self.board[real_rank][file_idx] = piece
-                    file_idx += 1
-        
-        # Parse active color
-        if len(parts) >= 2:
-            self.current_side = Side.RED if parts[1] == 'w' else Side.BLACK
-        
-        # Parse halfmove clock
-        if len(parts) >= 5:
-            try:
-                self.halfmove_clock = int(parts[4])
-            except ValueError:
-                pass
-        
-        # Parse fullmove number
-        if len(parts) >= 6:
-            try:
-                self.fullmove_number = int(parts[5])
-            except ValueError:
-                pass
-        
+                    if piece is None:
+                        return False
+                    row.append(piece)
+                if len(row) > self.FILES:
+                    return False
+            if len(row) != self.FILES:
+                return False
+            board.append(row)
+
+        self.board = board
+        self.current_side = Side.BLACK if side == 'b' else Side.RED
+        self.halfmove_clock = halfmove
+        self.fullmove_number = fullmove
+        self.move_history = []
+        self.position_history = []
+        self._undo_history = []
+        self.check_history = []
+        self.position_key_history = [self._get_position_key()]
         return True
-    
+
+    def position_error(self) -> str:
+        """Check a completed setup, allowing intermediate edits in load_fen()."""
+        if not 0 <= self.fullmove_number <= 100000:
+            return "局面回合数应在 0 到 100000 之间。"
+
+        counts = {}
+        for rank, row in enumerate(self.board):
+            for file, piece in enumerate(row):
+                if not piece:
+                    continue
+                kind, side = piece.type, piece.side
+                key = side, kind
+                counts[key] = counts.get(key, 0) + 1
+                limit = 5 if kind == PieceType.PAWN else 2
+                if kind != PieceType.KING and counts[key] > limit:
+                    return f"每方的{piece.to_chinese()}不能超过 {limit} 枚。"
+
+                # Mirror Black's home ranks so both sides use the same squares.
+                home = rank if side == Side.RED else 9 - rank
+                if kind == PieceType.KING:
+                    valid = self._in_palace(file, rank, side)
+                elif kind == PieceType.ADVISOR:
+                    valid = (file, home) in ((3, 0), (5, 0), (4, 1), (3, 2), (5, 2))
+                elif kind == PieceType.BISHOP:
+                    valid = ((home in (0, 4) and file in (2, 6)) or
+                             (home == 2 and file in (0, 4, 8)))
+                elif kind == PieceType.PAWN:
+                    valid = home >= 5 or (home in (3, 4) and file % 2 == 0)
+                else:
+                    continue
+                if not valid:
+                    square = f"{chr(ord('a') + file)}{rank}"
+                    return f"{square} 上的{piece.to_chinese()}位置不合法，请重新摆放。"
+
+        if any(counts.get((side, PieceType.KING)) != 1 for side in Side):
+            return "棋盘上必须各有一枚红帅和黑将。"
+        if self._kings_face_each_other():
+            return "将帅不能直接照面。"
+        other = Side.BLACK if self.current_side == Side.RED else Side.RED
+        if self._is_king_in_check(other):
+            name = "红方" if other == Side.RED else "黑方"
+            return f"{name}正被将军，请将{name}设为先行方或调整棋子位置。"
+        return ""
+
     def to_fen(self) -> str:
         """Convert current position to FEN string"""
         fen_parts = []
@@ -204,7 +250,7 @@ class ChessBoard:
     @staticmethod
     def parse_move(move: str) -> Optional[tuple[int, int, int, int]]:
         """Parse UCI move string to coordinates (from_file, from_rank, to_file, to_rank)"""
-        if len(move) < 4:
+        if not isinstance(move, str) or len(move) != 4 or not move.isascii():
             return None
         
         try:
@@ -228,6 +274,8 @@ class ChessBoard:
     
     def is_valid_move(self, from_file: int, from_rank: int, to_file: int, to_rank: int) -> bool:
         """Check if a move is valid"""
+        if not (0 <= to_file < self.FILES and 0 <= to_rank < self.RANKS):
+            return False
         piece = self.get_piece(from_file, from_rank)
         if piece is None or piece.side != self.current_side:
             return False
@@ -243,7 +291,9 @@ class ChessBoard:
             return False
         
         # Check if move leaves king in check
-        test_board = self.copy()
+        # A trial move only replaces two cells. It never mutates pieces or history.
+        test_board = copy.copy(self)
+        test_board.board = [row.copy() for row in self.board]
         test_board.board[to_rank][to_file] = piece
         test_board.board[from_rank][from_file] = None
         if test_board._is_king_in_check(piece.side):
@@ -253,17 +303,14 @@ class ChessBoard:
         if test_board._kings_face_each_other():
             return False
         
-        # Check for perpetual check (长将) - can't give check 4 times in same position
-        # Only the side giving check is restricted, not the side being checked
-        enemy_side = Side.BLACK if piece.side == Side.RED else Side.RED
-        if test_board._is_king_in_check(enemy_side):
-            # Switch side on test_board to match how positions are recorded in check_history
-            test_board.current_side = enemy_side
+        # The check history includes the side to move after each move.
+        if len(self.check_history) >= 2:
+            test_board.current_side = Side.BLACK if piece.side == Side.RED else Side.RED
             if self._is_perpetual_check(test_board, piece.side):
                 return False
-        
+
         return True
-    
+
     def _get_position_key(self) -> str:
         """Generate a unique key for the current position"""
         key_parts = []
@@ -276,38 +323,13 @@ class ChessBoard:
         return '|'.join(key_parts)
     
     def _is_perpetual_check(self, test_board: 'ChessBoard', checking_side: Side) -> bool:
-        """Check if this would be perpetual check (same checking position occurred 2+ times already)
-        
-        According to Xiangqi rules, perpetual check (长将) is forbidden. 
-        If the same position with check occurs 3 times, the checking side loses.
-        So we forbid the move that would create the 3rd occurrence.
-        
-        Args:
-            test_board: The board state after the move
-            checking_side: The side that is giving check
-        """
-        new_key = test_board._get_position_key()
-        
-        # Count how many times this exact position occurred with check
-        # where the same side was giving check
-        check_count = 0
-        for i, (pos_key, was_check) in enumerate(self.check_history):
-            if pos_key == new_key and was_check:
-                # Check if the same side was giving check in this position
-                # The checking side alternates, so we check based on move index parity
-                # Even index = Red just moved (Black in check), Odd index = Black just moved (Red in check)
-                if checking_side == Side.RED:
-                    # Red is checking, so this should be when Red just moved (even index in 0-based)
-                    if i % 2 == 0:  # Red just moved
-                        check_count += 1
-                else:
-                    # Black is checking
-                    if i % 2 == 1:  # Black just moved
-                        check_count += 1
-        
-        # If already occurred 2 times with check from this side, this would be the 3rd - forbidden
-        return check_count >= 2
-    
+        """Reject a third occurrence of the same checking position."""
+        # The position key already identifies who was checked. Move index parity
+        # is unreliable after a capture or when a game begins with Black to move.
+        if test_board.current_side == checking_side:
+            return False
+        return self.check_history.count((test_board._get_position_key(), True)) >= 2
+
     def _is_valid_piece_move(self, piece: Piece, ff: int, fr: int, tf: int, tr: int) -> bool:
         """Check if piece movement follows the rules"""
         df = tf - ff
@@ -487,17 +509,11 @@ class ChessBoard:
             for file in range(self.FILES):
                 piece = self.board[rank][file]
                 if piece and piece.side == enemy_side:
-                    # Temporarily switch sides to check if this piece can attack the king
                     if self._is_valid_piece_move(piece, file, rank, kf, kr):
-                        # For cannon, also check capture rules
-                        if piece.type == PieceType.CANNON:
-                            if self._count_pieces_between(file, rank, kf, kr) == 1:
-                                return True
-                        else:
-                            return True
-        
+                        return True
+
         return False
-    
+
     def get_legal_moves(self, from_file: int, from_rank: int) -> list[tuple[int, int]]:
         """Get all legal moves for a piece"""
         moves = []
@@ -530,7 +546,10 @@ class ChessBoard:
         # Update game state
         self.move_history.append(move)
         
-        if captured or piece.type == PieceType.PAWN:
+        reset_clock = captured is not None or piece.type == PieceType.PAWN
+        # Retain the old check list only when a move would discard it.
+        self._undo_history.append((self.halfmove_clock, self.check_history if reset_clock else None))
+        if reset_clock:
             self.halfmove_clock = 0
             self.check_history = []  # Reset check history on capture or pawn move
         else:
@@ -554,15 +573,15 @@ class ChessBoard:
         if not self.move_history or not self.position_history:
             return None
         
-        self.board = self.position_history.pop()
+        self.board = copy.deepcopy(self.position_history.pop())
         move = self.move_history.pop()
-        
-        # Also remove the check history entry for this move
-        if self.check_history:
+        self.halfmove_clock, previous_checks = self._undo_history.pop()
+        if previous_checks is None:
             self.check_history.pop()
-        if self.position_key_history:
-            self.position_key_history.pop()
-        
+        else:
+            self.check_history = previous_checks.copy()
+        self.position_key_history.pop()
+
         self.current_side = Side.BLACK if self.current_side == Side.RED else Side.RED
         
         if self.current_side == Side.BLACK:
