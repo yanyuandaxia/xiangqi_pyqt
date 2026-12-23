@@ -13,6 +13,7 @@ from qtpy.QtCore import Qt, QRect, QPoint, QPointF, Signal as pyqtSignal
 from qtpy.QtGui import QPainter, QColor, QFont, QPen, QBrush, QFontMetrics, QLinearGradient, QPolygonF
 
 from .chess_logic import ChessBoard, Piece, Side
+from .theme import is_dark
 
 
 class BoardWidget(QWidget):
@@ -23,13 +24,8 @@ class BoardWidget(QWidget):
     piece_placed = pyqtSignal(int, int, object)  # Emitted when piece is placed in edit mode (file, rank, piece)
     
     # Colors
-    LINE_COLOR = QColor("#744823")
     RED_PIECE_COLOR = QColor("#b32023")
     BLACK_PIECE_COLOR = QColor("#202838")
-    SELECTED_COLOR = QColor("#00865c")
-    LEGAL_MOVE_COLOR = QColor("#00865c")
-    LAST_MOVE_COLOR = QColor("#ed8b12")
-    HINT_COLOR = QColor("#075ed2")
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -121,16 +117,18 @@ class BoardWidget(QWidget):
         frame = QRect(self.offset_x - padding, self.offset_y - padding,
                       8 * cell + 2 * padding, 9 * cell + 2 * padding)
         wood = QLinearGradient(QPointF(frame.topLeft()), QPointF(frame.bottomRight()))
-        wood.setColorAt(0, QColor("#f4c88f"))
-        wood.setColorAt(.50, QColor("#ffe3b2"))
-        wood.setColorAt(1, QColor("#edba7e"))
+        dark = is_dark()
+        wood.setColorAt(0, QColor("#493126" if dark else "#f4c88f"))
+        wood.setColorAt(.50, QColor("#604132" if dark else "#ffe3b2"))
+        wood.setColorAt(1, QColor("#39251f" if dark else "#edba7e"))
         painter.setBrush(QBrush(wood))
-        painter.setPen(QPen(QColor("#88522c"), 3))
+        painter.setPen(QPen(QColor("#ba875a" if dark else "#88522c"), 3))
         painter.drawRoundedRect(frame, 9, 9)
         painter.setBrush(Qt.NoBrush)
-        painter.setPen(QPen(QColor("#b47b42"), 1))
+        painter.setPen(QPen(QColor("#966e4c" if dark else "#b47b42"), 1))
         painter.drawRoundedRect(frame.adjusted(5, 5, -5, -5), 5, 5)
-        painter.setPen(QPen(self.LINE_COLOR, 1.35))
+        line = QColor("#d6ab76" if dark else "#744823")
+        painter.setPen(QPen(line, 1.35))
         painter.drawRect(self.offset_x - 4, self.offset_y - 4, 8 * cell + 8, 9 * cell + 8)
 
         # Horizontal lines
@@ -181,7 +179,7 @@ class BoardWidget(QWidget):
         font.setPixelSize(int(cell * .44))
         font.setBold(True)
         painter.setFont(font)
-        painter.setPen(self.LINE_COLOR)
+        painter.setPen(QColor("#f1cd9a") if dark else line)
         
         river_y = self.offset_y + 4.5 * self.cell_size
         
@@ -220,26 +218,29 @@ class BoardWidget(QWidget):
     
     def _draw_highlights(self, painter: QPainter):
         """Draw selection and legal move highlights"""
+        dark = is_dark()
+        selected = QColor("#53e5b5" if dark else "#00865c")
+        previous = QColor("#ffb444" if dark else "#ed8b12")
         radius = int(self.cell_size * 0.45)
         
         painter.setBrush(Qt.NoBrush)
         if self.last_move:
             ff, fr, tf, tr = self.last_move
-            painter.setPen(QPen(self.LAST_MOVE_COLOR, max(3, self.cell_size // 14)))
+            painter.setPen(QPen(previous, max(3, self.cell_size // 14)))
             painter.drawEllipse(self._board_to_screen(ff, fr), radius // 2, radius // 2)
             painter.drawEllipse(self._board_to_screen(tf, tr), radius, radius)
         if self.selected_pos:
-            painter.setPen(QPen(self.SELECTED_COLOR, max(3, self.cell_size // 14)))
+            painter.setPen(QPen(selected, max(3, self.cell_size // 14)))
             painter.drawEllipse(self._board_to_screen(*self.selected_pos), radius, radius)
         for f, r in self.legal_moves:
             pos = self._board_to_screen(f, r)
             if self.board.get_piece(f, r):
                 painter.setBrush(Qt.NoBrush)
-                painter.setPen(QPen(self.LEGAL_MOVE_COLOR, max(3, self.cell_size // 16)))
+                painter.setPen(QPen(selected, max(3, self.cell_size // 16)))
                 painter.drawEllipse(pos, radius, radius)
             else:
-                painter.setBrush(self.LEGAL_MOVE_COLOR)
-                painter.setPen(QPen(QColor("#ffffff"), 1.5))
+                painter.setBrush(selected)
+                painter.setPen(QPen(QColor("#17392e" if dark else "#ffffff"), 1.5))
                 painter.drawEllipse(pos, self.cell_size // 7, self.cell_size // 7)
 
     def _draw_hint(self, painter):
@@ -252,14 +253,17 @@ class BoardWidget(QWidget):
         length = math.hypot(delta.x(), delta.y())
         if not length:
             return
+        dark = is_dark()
+        hint = QColor("#65caff" if dark else "#075ed2")
+        outline = QColor("#072d50" if dark else "#ffffff")
         capture = self.board.get_piece(tf, tr) is not None
         painter.save()
         for pos, radius in ((source, .46), (target, .46 if capture else .32)):
             r = int(cell * radius)
             painter.setBrush(Qt.NoBrush)
-            painter.setPen(QPen(QColor("#ffffff"), cell * .115))
+            painter.setPen(QPen(outline, cell * .115))
             painter.drawEllipse(pos, r, r)
-            painter.setPen(QPen(self.HINT_COLOR, cell * .073))
+            painter.setPen(QPen(hint, cell * .073))
             painter.drawEllipse(pos, r, r)
 
         painter.translate(source)
@@ -270,20 +274,21 @@ class BoardWidget(QWidget):
         arrow = QPolygonF([QPointF(.36, -.059), QPointF(head, -.059),
                            QPointF(head, -.18), QPointF(tip, 0), QPointF(head, .18),
                            QPointF(head, .059), QPointF(.36, .059)])
-        painter.setPen(QPen(QColor("white"), .034, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
-        painter.setBrush(self.HINT_COLOR)
+        painter.setPen(QPen(outline, .034, Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin))
+        painter.setBrush(hint)
         painter.drawPolygon(arrow)
         painter.restore()
 
     def _draw_pieces(self, painter: QPainter):
         """Draw all pieces on the board"""
+        dark = is_dark()
         for rank in range(10):
             for file in range(9):
                 piece = self.board.get_piece(file, rank)
                 if piece:
-                    self._draw_piece(painter, file, rank, piece)
+                    self._draw_piece(painter, file, rank, piece, dark)
     
-    def _draw_piece(self, painter: QPainter, file: int, rank: int, piece: Piece):
+    def _draw_piece(self, painter: QPainter, file: int, rank: int, piece: Piece, dark: bool):
         """Draw a single piece"""
         pos = self._board_to_screen(file, rank)
         radius = int(self.cell_size * 0.42)
@@ -291,11 +296,11 @@ class BoardWidget(QWidget):
         # Slightly raised ivory pieces with a contrasting engraved rim.
         ink = self.RED_PIECE_COLOR if piece.side == Side.RED else self.BLACK_PIECE_COLOR
         painter.setPen(Qt.NoPen)
-        painter.setBrush(QColor("#ae7745"))
+        painter.setBrush(QColor("#241712" if dark else "#ae7745"))
         painter.drawEllipse(pos + QPoint(0, max(2, radius // 9)), radius, radius)
         face = QLinearGradient(pos.x(), pos.y() - radius, pos.x(), pos.y() + radius)
-        face.setColorAt(0, QColor("#fffdf2"))
-        face.setColorAt(1, QColor("#ffedc5"))
+        face.setColorAt(0, QColor("#f1e5c9" if dark else "#fffdf2"))
+        face.setColorAt(1, QColor("#e0c59d" if dark else "#ffedc5"))
         painter.setBrush(QBrush(face))
         painter.setPen(QPen(ink, max(1.4, self.cell_size * .033)))
         painter.drawEllipse(pos, radius, radius)
@@ -308,11 +313,7 @@ class BoardWidget(QWidget):
         font.setBold(True)
         painter.setFont(font)
         
-        if piece.side == Side.RED:
-            painter.setPen(self.RED_PIECE_COLOR)
-        else:
-            painter.setPen(self.BLACK_PIECE_COLOR)
-        
+        painter.setPen(ink)
         text_rect = QRect(
             pos.x() - radius,
             pos.y() - radius,

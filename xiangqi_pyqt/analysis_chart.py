@@ -10,6 +10,8 @@ from qtpy.QtWidgets import QWidget, QVBoxLayout, QLabel, QSizePolicy
 from qtpy.QtCore import Qt, QPointF, QRectF, Signal as pyqtSignal
 from qtpy.QtGui import QPainter, QColor, QPen, QPainterPath
 
+from .theme import colors
+
 
 class AnalysisChart(QWidget):
     """A vertical chart showing evaluation scores for each move in the game"""
@@ -32,13 +34,17 @@ class AnalysisChart(QWidget):
         layout.setSpacing(8)
         self.title_label = QLabel("局势分析")
         self.title_label.setAlignment(Qt.AlignCenter)
-        self.title_label.setStyleSheet("font-size: 14px; font-weight: bold; color: #20334b;")
         layout.addWidget(self.title_label)
 
         self.chart_canvas = _AnalysisChartCanvas(self)
         self.chart_canvas.point_clicked.connect(self.point_clicked)
         self.chart_canvas.hovered.connect(self._show_score)
         layout.addWidget(self.chart_canvas, stretch=1)
+        self.refresh_theme()
+
+    def refresh_theme(self):
+        self.title_label.setStyleSheet(f"font-size: 14px; font-weight: bold; color: {colors()['text']};")
+        self.chart_canvas.update()
 
     def set_scores(self, scores: list):
         """Store a snapshot indexed by ply. Positive values favor red."""
@@ -151,17 +157,18 @@ class _AnalysisChartCanvas(QWidget):
 
     def paintEvent(self, event):
         """Draw separated runs of scores, leaving gaps for missing analysis."""
+        c = colors()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing)
-        painter.setPen(QColor("#dce3ec"))
-        painter.setBrush(Qt.white)
+        painter.setPen(QColor(c["border"]))
+        painter.setBrush(QColor(c["surface"]))
         painter.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 5, 5)
 
         font = self.font()
         font.setPixelSize(13)
         painter.setFont(font)
         if not any(score is not None for score in self._scores):
-            painter.setPen(QColor("#64758b"))
+            painter.setPen(QColor(c["muted"]))
             painter.drawText(self.rect(), Qt.AlignCenter, "暂无分析结果")
             painter.end()
             return
@@ -169,11 +176,11 @@ class _AnalysisChartCanvas(QWidget):
         left = self._margin_left
         right = self.width() - self._margin_right
         bottom = self.height() - self._margin_bottom
-        painter.setPen(QColor("#475970"))
+        painter.setPen(QColor(c["text"]))
         painter.drawText(left, 5, right - left, 20, Qt.AlignLeft | Qt.AlignVCenter, "黑优")
-        painter.setPen(QColor("#bd3135"))
+        painter.setPen(QColor(c["red"]))
         painter.drawText(left, 5, right - left, 20, Qt.AlignRight | Qt.AlignVCenter, "红优")
-        painter.setPen(QPen(QColor("#becbdd"), 1, Qt.DashLine))
+        painter.setPen(QPen(QColor(c["border"]), 1, Qt.DashLine))
         center = (left + right) // 2
         painter.drawLine(center, self._margin_top, center, bottom)
 
@@ -191,22 +198,22 @@ class _AnalysisChartCanvas(QWidget):
 
         current = points.get(self._highlighted_index)
         if current is not None:
-            painter.fillRect(1, round(current.y()) - 8, self.width() - 2, 16, QColor("#e7f2ff"))
+            painter.fillRect(1, round(current.y()) - 8, self.width() - 2, 16, QColor(c["selection"]))
         painter.setBrush(Qt.NoBrush)
-        painter.setPen(QPen(QColor("#729ad4"), 2))
+        painter.setPen(QPen(QColor(c["graph"]), 2))
         painter.drawPath(path)
 
         radius = max(2, min(4, (bottom - self._margin_top) // (2 * len(self._scores))))
         painter.setPen(Qt.NoPen)
         for index, point in points.items():
             score = self._scores[index]
-            color = "#bd3135" if score > 100 else "#20334b" if score < -100 else "#687d95"
+            color = c["red"] if score > 100 else c["text"] if score < -100 else c["dot"]
             painter.setBrush(QColor(color))
             painter.drawEllipse(point, radius, radius)
 
         # Keep both indicators visible even when adjoining points overlap.
         painter.setBrush(Qt.NoBrush)
-        painter.setPen(QPen(QColor("#1766cc"), 2))
+        painter.setPen(QPen(QColor(c["accent"]), 2))
         if current is not None:
             painter.drawEllipse(current, 7, 7)
         hovered = points.get(self._hovered_index)

@@ -2,7 +2,9 @@
 
 一款支持 Windows、Linux 和 macOS 的桌面象棋程序。可以双人对弈、与引擎下棋、让引擎自我对弈，也可以摆残局、阅读棋谱和分析走法。
 
-![对局分析与走法提示](https://raw.githubusercontent.com/yanyuandaxia/xiangqi_pyqt/main/program.png)
+| 浅色皮肤 | 深色皮肤 |
+| --- | --- |
+| ![浅色棋盘与走法提示](https://raw.githubusercontent.com/yanyuandaxia/xiangqi_pyqt/main/program.png) | ![深色棋盘与走法提示](https://raw.githubusercontent.com/yanyuandaxia/xiangqi_pyqt/main/program-dark.png) |
 
 ## 安装
 
@@ -20,7 +22,7 @@
 
 ### Python 版
 
-Python 版使用 Python 3.10 及以上版本、QtPy 和 PyQt6。PyPI 首次发布后可运行以下命令。
+Python 版需要 Python 3.10 或更高版本。使用 pip 安装时会自动安装 QtPy 和 PyQt6。
 
 ```bash
 python -m pip install xiangqi-pyqt
@@ -49,6 +51,7 @@ pip 会根据当前 Python 的操作系统和 CPU 架构选择对应的 wheel。
 | 悔棋 · Ctrl+Z | 删除最近一着。人机对弈中，若引擎已应答，一并撤销上一手玩家走法。 |
 | 新游戏 · Ctrl+N | 清空当前棋局，取消旧局的引擎请求。 |
 | 翻转 · F | 同步翻转棋盘、胜率条和计时器。 |
+| 切换皮肤 · Ctrl+Shift+L | 点击工具栏的“深色”或“浅色”，也可以在“设置 → 界面皮肤”中选择。程序会记住选择，切换时保留棋局、计时和引擎提示。 |
 | 编辑 | 选择棋子后左键放置，右键移除。支持清空、恢复初始局面、设置先行方及导入导出 FEN。取消时恢复原局。 |
 | 棋谱 | 导入或导出中文纵线格式、ICCS 格式的 PGN。导入遇到无效局面或走法时保留原局。 |
 | 计时 | 两方分别计时，浏览历史、编辑、整局分析和终局时暂停。 |
@@ -69,7 +72,7 @@ python main.py --smoke-test
 python -m PyInstaller xiangqi.spec
 ```
 
-`prepare_engine.py` 使用 7-Zip 或 bsdtar 解压经 SHA-256 校验的上游发行包。它提供 Windows x64、Linux x64 及 macOS 两种架构的引擎。Windows ARM64 和 Linux ARM64 另需按工作流中 `engines` 任务的步骤从同一版本源码编译，将结果放在 `build/engines/<平台>-arm64/pikafish[.exe]`。配套权重位于 `build/engines/pikafish.nnue`。不要混用旧权重。旧源码附带的 AVX2 引擎仅在检测到 CPU 支持时作为后备。
+`prepare_engine.py` 使用 7-Zip 或 bsdtar 解压经 SHA-256 校验的上游发行包。它提供 Windows x64、Linux x64 和 macOS ARM64 的引擎。Intel Mac 请按工作流中的 `intel-engine` 任务，从同一版本源码编译 `ARCH=x86-64` 基础版，放在 `build/engines/macos-x64/pikafish`，替换旧版通用引擎。Windows ARM64 和 Linux ARM64 请按 `engines` 任务编译，将结果放在 `build/engines/<平台>-arm64/pikafish[.exe]`。配套权重位于 `build/engines/pikafish.nnue`。不要混用旧权重。旧源码附带的 AVX2 引擎仅在检测到 CPU 支持时作为后备。
 
 在 Git 仓库中准备好当前架构的引擎、权重和许可文件后，运行 `python -m pip install .` 即可安装本机版本。用 `python -m build --wheel` 可单独构建该平台的 wheel。生成完整 sdist 时需要先备齐上表中的六个目标。构建脚本会检查资源是否齐全及权重校验值，缺失时停止构建。
 
@@ -79,16 +82,6 @@ python -m PyInstaller xiangqi.spec
 
 - 从 Actions 页面手动执行 **Build and release** 时，只生成测试构件。
 - 向仓库推送形如 `v1.1.0` 的三段式版本标签时，工作流提取版本号，构建包含引擎的 Python 源码包，再在六个目标系统上分别构建 wheel 和桌面包。每台运行器会安装对应 wheel，在源码目录外用内置引擎请求提示，并执行单元测试、桌面程序架构核验和真实提示测试。全部成功后才创建 GitHub Release，附带六个 wheel、一个源码包、六个桌面包和 SHA-256 清单。
-
-### 启用 PyPI 自动发布
-
-GitHub Release 可独立使用。需要同步发布 Python 包时，请先按 [PyPI Trusted Publishing](https://docs.pypi.org/trusted-publishers/creating-a-project-through-oidc/) 配置一次。
-
-1. 在 GitHub 仓库的 Settings → Environments 中创建 `pypi` 环境，可按需启用审核。
-2. 在 PyPI 设置待发布项目或已有项目的可信发布者。项目名填 `xiangqi-pyqt`，GitHub 所有者填 `yanyuandaxia`，仓库填 `xiangqi_pyqt`，工作流文件名填 `build-and-release.yml`，环境名填 `pypi`。
-3. 在 GitHub 仓库 Settings → Secrets and variables → Actions → Variables 添加仓库变量 `PUBLISH_TO_PYPI`，值填 `true`。
-
-启用后，正式标签对应的 GitHub Release 发布成功才会触发 PyPI 上传。上传使用同一次构建的六个 wheel 和源码包，只给发布任务授予 OIDC 权限。无需配置 PyPI API 令牌。
 
 ## 许可证
 

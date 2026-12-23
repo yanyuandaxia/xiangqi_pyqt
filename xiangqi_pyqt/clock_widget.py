@@ -1,6 +1,8 @@
 from qtpy.QtWidgets import QLabel
 from qtpy.QtCore import QObject, QTimer, Qt
 from .chess_logic import Side
+from .theme import is_dark
+
 
 class ClockLabel(QLabel):
     """
@@ -9,22 +11,29 @@ class ClockLabel(QLabel):
     def __init__(self, parent=None):
         super().__init__(parent)
         self.setAlignment(Qt.AlignCenter)
-        self.setFixedSize(140, 50) # Adjusted size
-        
-        # Default style
-        self.default_style = """
-            QLabel {
-                background-color: #f0f0f0;
-                color: #333;
-                border: 2px solid #ccc;
+        self.setFixedSize(140, 50)
+
+    def refresh_theme(self, side: Side, active: bool):
+        if side == Side.RED:
+            colors = ("#432933", "#ffb2af", "#f47876") if is_dark() else ("#f8dede", "#c00", "#e00")
+        else:
+            colors = ("#1b2b40", "#edf5ff", "#91b5e1") if is_dark() else ("#dedede", "#000", "#333")
+        background, ink, border = colors
+        style = f"""
+            QLabel {{
+                background-color: {background};
+                color: {ink};
+                border: {4 if active else 2}px solid {border};
                 border-radius: 5px;
                 font-family: monospace;
                 font-size: 24px;
                 font-weight: bold;
                 padding: 2px;
-            }
+            }}
         """
-        self.setStyleSheet(self.default_style)
+        if self.styleSheet() != style:
+            self.setStyleSheet(style)
+
 
 class ClockManager(QObject):
     """
@@ -52,33 +61,6 @@ class ClockManager(QObject):
         self.timer.timeout.connect(self._update_time)
         self.timer.setInterval(1000) # 1 second
         
-        # Styles
-        self.red_style = """
-            QLabel {
-                background-color: #f8dede;
-                color: #c00;
-                border: 2px solid #e00;
-                border-radius: 5px;
-                font-family: monospace;
-                font-size: 24px;
-                font-weight: bold;
-                padding: 2px;
-            }
-        """
-        
-        self.black_style = """
-            QLabel {
-                background-color: #dedede;
-                color: #000;
-                border: 2px solid #333;
-                border-radius: 5px;
-                font-family: monospace;
-                font-size: 24px;
-                font-weight: bold;
-                padding: 2px;
-            }
-        """
-        
         self.reset()
         
     def show(self):
@@ -96,6 +78,7 @@ class ClockManager(QObject):
         """Set board orientation (flipped=True means Red is at top)"""
         self.flipped = flipped
         self._update_display()
+        self.refresh_theme()
 
     def reset(self):
         """Reset clocks to 0"""
@@ -105,7 +88,7 @@ class ClockManager(QObject):
         self.is_running = False
         self.timer.stop()
         self._update_display()
-        self._highlight_active()
+        self.refresh_theme()
 
     def start_timing(self, side: Side):
         """Start timing for the specified side"""
@@ -113,13 +96,13 @@ class ClockManager(QObject):
         self.is_running = True
         if not self.timer.isActive():
             self.timer.start()
-        self._highlight_active()
+        self.refresh_theme()
 
     def stop_timing(self):
         """Stop temporary (e.g. game paused or over)"""
         self.is_running = False
         self.timer.stop()
-        self._highlight_active()
+        self.refresh_theme()
 
     def _update_time(self):
         if not self.is_running:
@@ -132,27 +115,21 @@ class ClockManager(QObject):
             
         self._update_display()
 
-    def _update_display(self):
-        # Determine which label shows what
+    def _labels_by_side(self):
         if self.flipped:
-            # Red is at Top
-            self.top_label.setText(self._format_time(self.red_time))
-            self.top_label.setStyleSheet(self.red_style)
-            
-            # Black is at Bottom
-            self.bottom_label.setText(self._format_time(self.black_time))
-            self.bottom_label.setStyleSheet(self.black_style)
-        else:
-            # Black is at Top
-            self.top_label.setText(self._format_time(self.black_time))
-            self.top_label.setStyleSheet(self.black_style)
-            
-            # Red is at Bottom
-            self.bottom_label.setText(self._format_time(self.red_time))
-            self.bottom_label.setStyleSheet(self.red_style)
-            
-        # Re-apply highlights if needed
-        self._highlight_active()
+            return self.top_label, self.bottom_label
+        return self.bottom_label, self.top_label
+
+    def refresh_theme(self):
+        """Apply side and active-state colors without changing the timers."""
+        red, black = self._labels_by_side()
+        red.refresh_theme(Side.RED, self.is_running and self.active_side == Side.RED)
+        black.refresh_theme(Side.BLACK, self.is_running and self.active_side == Side.BLACK)
+
+    def _update_display(self):
+        red, black = self._labels_by_side()
+        red.setText(self._format_time(self.red_time))
+        black.setText(self._format_time(self.black_time))
 
     def _format_time(self, seconds):
         h = seconds // 3600
@@ -162,44 +139,3 @@ class ClockManager(QObject):
             return f"{h:02}:{m:02}:{s:02}"
         else:
             return f"{m:02}:{s:02}"
-
-    def _highlight_active(self):
-        """Highlight the active clock"""
-        if not self.is_running or self.active_side is None:
-             self._update_display_styles(highlight_label=None)
-             return
-
-        # Determine which label corresponds to active side
-        active_label = None
-        if self.flipped:
-            # Top=Red, Bottom=Black
-            if self.active_side == Side.RED:
-                active_label = self.top_label
-            else:
-                active_label = self.bottom_label
-        else:
-            # Top=Black, Bottom=Red
-            if self.active_side == Side.BLACK:
-                active_label = self.top_label
-            else:
-                active_label = self.bottom_label
-        
-        self._update_display_styles(highlight_label=active_label)
-
-    def _update_display_styles(self, highlight_label):
-        """Helper to apply styles with optional highlight"""
-        # Base styles
-        top_style = self.top_label.styleSheet()
-        btm_style = self.bottom_label.styleSheet()
-        
-        # Reset borders to 2px first to clean state
-        top_style = top_style.replace("border: 4px", "border: 2px")
-        btm_style = btm_style.replace("border: 4px", "border: 2px")
-        
-        if highlight_label == self.top_label:
-            top_style = top_style.replace("border: 2px", "border: 4px")
-        elif highlight_label == self.bottom_label:
-            btm_style = btm_style.replace("border: 2px", "border: 4px")
-            
-        self.top_label.setStyleSheet(top_style)
-        self.bottom_label.setStyleSheet(btm_style)

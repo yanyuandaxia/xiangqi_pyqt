@@ -13,6 +13,8 @@ from qtpy.QtWidgets import (
 from qtpy.QtCore import Qt, QRectF, Signal as pyqtSignal
 from qtpy.QtGui import QColor, QPalette
 
+from .theme import colors
+
 
 class _MoveDelegate(QStyledItemDelegate):
     """Lay out notation by column, independently of glyph widths and bold text."""
@@ -61,6 +63,7 @@ class MoveHistoryWidget(QWidget):
     """Widget for displaying move history"""
     
     move_selected = pyqtSignal(int)  # Emitted when a move is clicked
+    _red_role = Qt.UserRole + 2
     
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -71,41 +74,56 @@ class MoveHistoryWidget(QWidget):
         layout.setSpacing(8)
         self.setMinimumWidth(150)
 
-        title = QLabel("对局记录")
-        title.setAlignment(Qt.AlignCenter)
-        title.setStyleSheet("font-size: 14px; font-weight: bold; color: #20334b;")
-        layout.addWidget(title)
+        self.title_label = QLabel("对局记录")
+        self.title_label.setAlignment(Qt.AlignCenter)
+        layout.addWidget(self.title_label)
 
         self.pages = QStackedLayout()
         layout.addLayout(self.pages, 1)
-        empty = QLabel("暂无走子记录")
-        empty.setAlignment(Qt.AlignCenter)
-        empty.setStyleSheet("""
-            color: #64758b; background: white; font-size: 13px;
-            border: 1px solid #dce3ec; border-radius: 5px;
-        """)
-        self.pages.addWidget(empty)
+        self.empty_label = QLabel("暂无走子记录")
+        self.empty_label.setAlignment(Qt.AlignCenter)
+        self.pages.addWidget(self.empty_label)
 
         self.move_list = QListWidget()
         self.move_list.setItemDelegate(_MoveDelegate(self.move_list))
-        self.move_list.setStyleSheet("""
-            QListWidget {
-                font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
-                font-size: 14px;
-                background: white;
-                border: 1px solid #dce3ec;
-                border-radius: 5px;
-                outline: none;
-            }
-            QListWidget::item { padding: 5px 4px; }
-            QListWidget::item:hover { background: #f0f6ff; }
-        """)
         # The actual board position is the sole source of selection.
         self.move_list.setSelectionMode(QListWidget.NoSelection)
         self.move_list.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.move_list.viewport().setCursor(Qt.PointingHandCursor)
         self.move_list.itemClicked.connect(self._on_item_clicked)
         self.pages.addWidget(self.move_list)
+        self.refresh_theme()
+
+    def refresh_theme(self):
+        c = colors()
+        self.title_label.setStyleSheet(f"font-size: 14px; font-weight: bold; color: {c['text']};")
+        self.empty_label.setStyleSheet(f"""
+            color: {c['muted']}; background: {c['surface']}; font-size: 13px;
+            border: 1px solid {c['border']}; border-radius: 5px;
+        """)
+        self.move_list.setStyleSheet(f"""
+            QListWidget {{
+                font-family: "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif;
+                font-size: 14px;
+                background: {c['surface']};
+                border: 1px solid {c['border']};
+                border-radius: 5px;
+                outline: none;
+            }}
+            QListWidget::item {{ padding: 5px 4px; }}
+            QListWidget::item:hover {{ background: {c['hover']}; }}
+        """)
+        for index in range(self.move_list.count()):
+            self._color_item(self.move_list.item(index))
+
+    def _color_item(self, item):
+        c = colors()
+        item.setForeground(QColor(c["red"] if item.data(self._red_role) else c["text"]))
+        index = item.data(Qt.UserRole)
+        if index is None:
+            item.setBackground(QColor(c["subtle"]))
+        elif index == self.current_index:
+            item.setBackground(QColor(c["selection"]))
 
     def clear(self):
         """Clear the move history"""
@@ -117,9 +135,10 @@ class MoveHistoryWidget(QWidget):
         """Add a move to the history"""
         side = "红" if is_red else "黑"
         item = QListWidgetItem(f"{move_number}. {side}  {move}")
-        item.setForeground(QColor("#bd3135" if is_red else "#20334b"))
+        item.setData(self._red_role, is_red)
         item.setData(Qt.UserRole, self.move_list.count())
         item.setData(_MoveDelegate.columns_role, (move_number, side, move))
+        self._color_item(item)
         item.setToolTip(f"跳转至第 {move_number} 回合 · {side}方{move}")
         self.move_list.addItem(item)
         self.pages.setCurrentWidget(self.move_list)
@@ -152,7 +171,7 @@ class MoveHistoryWidget(QWidget):
             return
 
         self.current_index = index
-        item.setBackground(QColor("#deedff"))
+        self._color_item(item)
         font = self.move_list.font()
         font.setBold(True)
         item.setFont(font)
@@ -168,7 +187,7 @@ class MoveHistoryWidget(QWidget):
             self.move_list.addItem(item)
         item.setText(result)
         item.setToolTip(result)
-        item.setForeground(QColor("#bd3135" if winner == "red" else "#20334b"))
-        item.setBackground(QColor("#f2f5f9"))
+        item.setData(self._red_role, winner == "red")
+        self._color_item(item)
         self.pages.setCurrentWidget(self.move_list)
         self.move_list.scrollToBottom()

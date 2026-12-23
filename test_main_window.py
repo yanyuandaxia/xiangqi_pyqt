@@ -1,16 +1,19 @@
 """Offscreen regression tests for the board, controls and UCI search scheduler."""
 
+import json
 import os
 import unittest
 from unittest.mock import mock_open, patch
 
 from qtpy.QtCore import Qt
 from qtpy.QtTest import QTest
-from qtpy.QtWidgets import QApplication
+from qtpy.QtGui import QPalette
+from qtpy.QtWidgets import QApplication, QDialog, QMenu
 
 from test_uci_engine import ScriptedProcess
 from xiangqi_pyqt.chess_logic import ChessBoard, STARTING_FEN
-from xiangqi_pyqt.main_window import MainWindow, PlayerType, Search
+from xiangqi_pyqt.main_window import MainWindow, PlayerType, Search, SettingsDialog
+from xiangqi_pyqt.theme import apply_theme, colors, is_dark
 
 
 class MainWindowTests(unittest.TestCase):
@@ -286,6 +289,65 @@ class MainWindowTests(unittest.TestCase):
                      {"moves": ["a3a4"], "initial_fen": "9/9", "scores": []}):
             with self.subTest(data=data), self.assertRaises(ValueError):
                 self.window._parse_analysis(data)
+
+    def test_theme_switch_preserves_search_clocks_and_history(self):
+        w = self.window
+        self.addCleanup(apply_theme, "light")
+        w.settings["black_player"] = PlayerType.HUMAN
+        w.clock_action.trigger()
+        self.play("a3a4")
+        w.hint_btn.click()
+        state = w.board.to_fen(), w.clock_widget.active_side, w.clock_widget.is_running
+        commands = list(self.process.commands)
+        row = w.move_history.move_list.item(0)
+        with patch.object(w, "save_settings") as saved:
+            w.theme_action.trigger()
+            self.app.processEvents()
+            self.assertTrue(is_dark())
+            self.assertEqual(row.foreground().color().name(), colors()["red"])
+            self.assertEqual(row.background().color().name(), colors()["selection"])
+            self.assertTrue(row.font().bold())
+            self.assertEqual(w._search, Search.HINT)
+            self.assertEqual(self.process.commands, commands)
+            self.assertEqual(state, (w.board.to_fen(), w.clock_widget.active_side, w.clock_widget.is_running))
+            self.process.feed("bestmove a6a5")
+            hint = w.board_widget.hint_move
+            self.assertIsNotNone(hint)
+            def select_light(dialog):
+                dialog.theme_box.setCurrentIndex(0)
+                return QDialog.Accepted
+
+            with patch.object(SettingsDialog, "exec_", select_light):
+                w._show_settings()
+            self.assertFalse(is_dark())
+            self.assertEqual(w.board_widget.hint_move, hint)
+            self.assertEqual(row.foreground().color().name(), colors()["red"])
+            self.assertEqual(saved.call_count, 2)
+
+    def test_theme_settings_and_popup_palettes(self):
+        self.addCleanup(apply_theme, "light")
+        for stored, expected in (("dark", "dark"), ("light", "light"), ("unknown", "light")):
+            with self.subTest(stored=stored), patch("os.path.exists", return_value=True), \
+                    patch("xiangqi_pyqt.main_window.get_settings_path", return_value="test.json"), \
+                    patch("xiangqi_pyqt.main_window.get_default_engine_path", return_value=""), \
+                    patch("builtins.open", mock_open(read_data=json.dumps({"theme": stored}))) as file:
+                self.window.load_settings()
+                self.window._apply_theme()
+                self.assertEqual(self.window.settings["theme"], expected)
+                self.window.save_settings()
+                written = "".join(call.args[0] for call in file().write.call_args_list)
+                self.assertEqual(json.loads(written)["theme"], expected)
+            dialog = SettingsDialog(self.window)
+            dialog.set_settings(self.window.settings)
+            self.assertEqual(dialog.theme_box.currentData(), expected)
+            menu = QMenu(dialog)
+            menu.addMenu("棋谱").addAction("保存")
+            for popup in (menu, dialog.theme_box.view()):
+                popup.ensurePolished()
+                palette = popup.palette()
+                self.assertEqual(palette.color(QPalette.Text).name(), colors()["text"])
+                self.assertNotEqual(palette.color(QPalette.Highlight), palette.color(QPalette.HighlightedText))
+            dialog.deleteLater()
 
     def test_invalid_search_settings_do_not_lock_board(self):
         w = self.window

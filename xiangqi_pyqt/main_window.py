@@ -21,6 +21,7 @@ from qtpy.QtGui import QIcon
 
 from .chess_logic import ChessBoard, Side, STARTING_FEN, Piece, PieceType
 from .board_widget import BoardWidget
+from .theme import apply_theme
 from .move_history import MoveHistoryWidget
 from .uci_engine import UCIEngine, EngineInfo
 from .win_rate_bar import WinRateBar
@@ -52,6 +53,13 @@ class SettingsDialog(QDialog):
         
         layout = QVBoxLayout(self)
         
+        appearance = QFormLayout()
+        self.theme_box = QComboBox()
+        self.theme_box.addItem("浅色", "light")
+        self.theme_box.addItem("深色", "dark")
+        appearance.addRow("界面皮肤", self.theme_box)
+        layout.addLayout(appearance)
+
         # Player settings
         player_group = QGroupBox("对弈设置")
         player_layout = QFormLayout()
@@ -133,6 +141,7 @@ class SettingsDialog(QDialog):
         return {
             'red_player': PlayerType.HUMAN if self.red_player.currentIndex() == 0 else PlayerType.ENGINE,
             'black_player': PlayerType.HUMAN if self.black_player.currentIndex() == 0 else PlayerType.ENGINE,
+            'theme': self.theme_box.currentData(),
             'engine_path': self.engine_path,
             'think_time': self.think_time.value(),
             'depth': self.depth.value(),
@@ -141,6 +150,7 @@ class SettingsDialog(QDialog):
     
     def set_settings(self, settings: dict):
         """Set the current settings"""
+        self.theme_box.setCurrentIndex(1 if settings.get("theme") == "dark" else 0)
         if 'red_player' in settings:
             self.red_player.setCurrentIndex(0 if settings['red_player'] == PlayerType.HUMAN else 1)
         if 'black_player' in settings:
@@ -264,7 +274,7 @@ class BoardEditorDialog(QDialog):
         
         # Instructions
         instructions = QLabel("左键放置棋子，右键删除棋子")
-        instructions.setStyleSheet("color: gray; font-size: 11px;")
+        instructions.setObjectName("secondary")
         layout.addWidget(instructions)
         
         # Red pieces
@@ -279,7 +289,7 @@ class BoardEditorDialog(QDialog):
         for i, (ptype, name) in enumerate(red_pieces):
             btn = QPushButton(name)
             btn.setCheckable(True)
-            btn.setStyleSheet("color: #c81e1e; font-weight: bold; font-size: 14px;")
+            btn.setObjectName("redPiece")
             btn.setMinimumSize(40, 40)
             btn.clicked.connect(lambda checked, pt=ptype, s=Side.RED: self._select_piece(pt, s))
             red_layout.addWidget(btn, 0, i)
@@ -299,7 +309,7 @@ class BoardEditorDialog(QDialog):
         for i, (ptype, name) in enumerate(black_pieces):
             btn = QPushButton(name)
             btn.setCheckable(True)
-            btn.setStyleSheet("color: #141414; font-weight: bold; font-size: 14px;")
+            btn.setObjectName("blackPiece")
             btn.setMinimumSize(40, 40)
             btn.clicked.connect(lambda checked, pt=ptype, s=Side.BLACK: self._select_piece(pt, s))
             black_layout.addWidget(btn, 0, i)
@@ -500,6 +510,7 @@ class MainWindow(QMainWindow):
             'think_time': 2000,
             'depth': 0,
             'threads': 1,
+            'theme': 'light',
             'pgn_format': 'Chinese'
         }
         
@@ -537,6 +548,7 @@ class MainWindow(QMainWindow):
         # Load settings (this will also start the engine if path is set)
         if load_settings:
             self.load_settings()
+        self._apply_theme()
         
         self._update_status()
     
@@ -647,7 +659,7 @@ class MainWindow(QMainWindow):
 
         self.analysis_score_label = QLabel("暂无局面评分")
         self.analysis_score_label.setAlignment(Qt.AlignCenter)
-        self.analysis_score_label.setStyleSheet("font-size: 13px; color: #52637a;")
+        self.analysis_score_label.setObjectName("secondary")
         side_panel.addWidget(self.analysis_score_label)
 
         controls = QGridLayout()
@@ -704,8 +716,25 @@ class MainWindow(QMainWindow):
         spacer = QWidget()
         spacer.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         toolbar.addWidget(spacer)
+        self.theme_action = action("深色", self._toggle_theme, "Ctrl+Shift+L")
         self.settings_action = action("设置", self._show_settings)
         action("关于", self._show_about)
+
+    def _apply_theme(self):
+        name = self.settings["theme"]
+        apply_theme(name)
+        other = "浅色" if name == "dark" else "深色"
+        self.theme_action.setText(other)
+        self.theme_action.setToolTip(f"切换到{other}皮肤  (Ctrl+Shift+L)")
+        self.move_history.refresh_theme()
+        self.analysis_chart.refresh_theme()
+        self.clock_widget.refresh_theme()
+        self.board_widget.update()
+
+    def _toggle_theme(self):
+        self.settings["theme"] = "light" if self.settings["theme"] == "dark" else "dark"
+        self._apply_theme()
+        self.save_settings()
 
     def _setup_statusbar(self):
         self.statusbar = QStatusBar()
@@ -1083,6 +1112,12 @@ class MainWindow(QMainWindow):
         if dialog.exec_() != QDialog.Accepted:
             return
         new_settings = dialog.get_settings()
+        if self.settings["theme"] != new_settings["theme"]:
+            self.settings["theme"] = new_settings["theme"]
+            self._apply_theme()
+            if all(self.settings[key] == value for key, value in new_settings.items()):
+                self.save_settings()
+                return
         restart = (new_settings["engine_path"] != self.settings["engine_path"]
                    or not self.engine.is_ready or bool(self._engine_error))
         self.settings.update(new_settings)
@@ -1265,6 +1300,8 @@ class MainWindow(QMainWindow):
                         raise ValueError(key)
                 if not isinstance(data.get("engine_path", ""), str):
                     raise ValueError("engine_path")
+                if data.get("theme") not in ("light", "dark"):
+                    data["theme"] = "light"
                 self.settings.update({k: data[k] for k in self.settings if k in data})
         except (OSError, ValueError, TypeError, AttributeError):
             self.statusbar.showMessage("设置文件无效，已使用默认值", 5000)

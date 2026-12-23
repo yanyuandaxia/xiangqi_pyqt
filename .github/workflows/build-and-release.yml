@@ -12,10 +12,37 @@ concurrency:
   group: xiangqi-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
+env:
+  PIKAFISH_REF: 4c17cee11f888ae1d48a9494f2e2239f019f0a1f
+
 jobs:
+  intel-engine:
+    name: Build the baseline Intel Mac engine
+    runs-on: macos-15
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: official-pikafish/Pikafish
+          ref: ${{ env.PIKAFISH_REF }}
+          persist-credentials: false
+      - name: Compile for x86-64 without the universal dispatcher
+        run: |
+          make -C src -j3 all ARCH=x86-64 COMP=clang CXX=clang++ \
+            'EXTRACXXFLAGS=$(if $(filter %.cpp,$<),-include iterator)'
+          test "$(lipo -archs src/pikafish)" = x86_64
+          mkdir -p engines/macos-x64
+          install -m 755 src/pikafish engines/macos-x64/pikafish
+      - uses: actions/upload-artifact@v7
+        with:
+          name: engines-intel
+          path: engines/
+          if-no-files-found: error
+          retention-days: 2
+
   source:
     name: Build the source distribution with all Pikafish targets
-    needs: engines
+    needs: [engines, intel-engine]
     runs-on: ubuntu-24.04
     outputs:
       version: ${{ steps.version.outputs.version }}
@@ -39,7 +66,8 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
       - uses: actions/download-artifact@v8
         with:
-          name: engines
+          pattern: engines-*
+          merge-multiple: true
           path: build/engines
       - name: Build self-contained sdist
         env:
@@ -67,7 +95,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: official-pikafish/Pikafish
-          ref: 4c17cee11f888ae1d48a9494f2e2239f019f0a1f
+          ref: ${{ env.PIKAFISH_REF }}
           path: build/pikafish-src
           persist-credentials: false
       - name: Extract verified release, NNUE and licenses
@@ -95,13 +123,13 @@ jobs:
           file engines/windows-arm64/pikafish.exe | grep -Ei 'aarch64|arm64'
       - uses: actions/upload-artifact@v7
         with:
-          name: engines
+          name: engines-base
           path: build/engines/
           if-no-files-found: error
           retention-days: 2
 
   desktop:
-    needs: [source, engines]
+    needs: [source, engines, intel-engine]
     name: Test and package ${{ matrix.target }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
@@ -130,7 +158,8 @@ jobs:
           architecture: ${{ matrix.arch }}
       - uses: actions/download-artifact@v8
         with:
-          name: engines
+          pattern: engines-*
+          merge-multiple: true
           path: build/engines
       - uses: actions/download-artifact@v8
         with:
@@ -160,10 +189,17 @@ jobs:
         run: |
           python -I - <<'PY'
           from pathlib import Path
+          import subprocess
           from xiangqi_pyqt.resource_path import get_default_engine_path, get_base_path
           engine = Path(get_default_engine_path())
           assert engine.parent == Path(get_base_path()) / "engine"
           assert engine.is_file() and engine.with_name("pikafish.nnue").is_file()
+          # Report the engine's own output and exit status before starting Qt.
+          probe = subprocess.run([str(engine), "go", "depth", "2"], cwd=engine.parent,
+                                 stdout=subprocess.PIPE, text=True, timeout=30)
+          print(probe.stdout, flush=True)
+          probe.check_returncode()
+          assert any(line.startswith("bestmove ") for line in probe.stdout.splitlines())
           PY
           python -I -m xiangqi_pyqt --smoke-test
       - uses: actions/upload-artifact@v7

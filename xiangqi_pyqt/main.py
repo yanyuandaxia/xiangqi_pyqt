@@ -8,10 +8,11 @@ import sys
 import os
 from qtpy import QT5
 from qtpy.QtWidgets import QApplication
-from qtpy.QtCore import Qt, QTimer
+from qtpy.QtCore import Qt, QTimer, QLibraryInfo, QTranslator
 from qtpy.QtGui import QIcon
 
 from .main_window import MainWindow
+from .theme import apply_theme
 from .resource_path import get_resource_path, get_default_engine_path
 
 
@@ -19,45 +20,16 @@ def create_app():
     if QT5:
         QApplication.setAttribute(Qt.AA_EnableHighDpiScaling, True)
         QApplication.setAttribute(Qt.AA_UseHighDpiPixmaps, True)
+    QApplication.setAttribute(Qt.AA_DontUseNativeDialogs, True)
     app = QApplication(sys.argv)
     app.setApplicationName("中国象棋")
     app.setStyle("Fusion")
     app.setWindowIcon(QIcon(get_resource_path("xiangqi_pyqt.png")))
-    app.setStyleSheet("""
-        QWidget {
-            font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", sans-serif;
-            font-size: 14px; color: #20334b;
-        }
-        QMainWindow, QDialog { background: #f3f5f8; }
-        QToolBar {
-            background: white; border: none; border-bottom: 1px solid #dce3ec;
-            spacing: 5px; padding: 7px 13px;
-        }
-        QToolBar::separator { background: #dce3ec; width: 1px; margin: 5px 6px; }
-        QToolButton { padding: 6px 11px; border-radius: 5px; }
-        QToolButton:hover, QToolButton:checked { background: #e3efff; color: #0d56b4; }
-        QStatusBar { background: white; border-top: 1px solid #dce3ec; padding: 3px 10px; }
-        QStatusBar::item { border: none; }
-        QStatusBar QLabel { color: #465a72; font-size: 13px; }
-        QPushButton, QSpinBox, QComboBox {
-            background: white; padding: 5px 10px; border: 1px solid #c7d2df; border-radius: 6px;
-        }
-        QPushButton:hover, QPushButton:focus, QPushButton:checked {
-            background: #e8f2ff; color: #175cad; border-color: #97b8e3;
-        }
-        QPushButton:pressed { background: #cddff4; }
-        QPushButton#hint { background: #1766cc; border: none; color: white; font-weight: bold; }
-        QPushButton#hint:hover { background: #0a57b8; }
-        QPushButton#hint:pressed { background: #084492; }
-        QPushButton#stop:enabled { color: #b82b32; }
-        QPushButton:disabled, QPushButton#hint:disabled, QToolButton:disabled {
-            background: #edf0f4; color: #8592a4; border-color: #dde3eb;
-        }
-        QGroupBox { font-weight: bold; border: 1px solid #ced8e3;
-                    border-radius: 6px; margin-top: 12px; padding-top: 12px; }
-        QGroupBox::title { subcontrol-origin: margin; left: 10px; padding: 0 5px; }
-        QSplitter::handle { background: transparent; width: 12px; }
-    """)
+    translator = QTranslator(app)
+    translations = QLibraryInfo.location if QT5 else QLibraryInfo.path
+    if translator.load("qtbase_zh_CN", translations(QLibraryInfo.TranslationsPath)):
+        app.installTranslator(translator)
+    apply_theme("light")
     return app
 
 
@@ -74,6 +46,8 @@ def main():
         # Exercise the packaged Qt plugins, NNUE, UCI and renderer together.
         def check_hint():
             if window._engine_error:
+                if sys.stderr is not None:
+                    print(window._engine_error, file=sys.stderr)
                 app.exit(2)
             elif window.board_widget.hint_move:
                 ok = not window.board.move_history and not window.grab().isNull()

@@ -13,12 +13,13 @@ URL = f"https://github.com/official-pikafish/Pikafish/releases/download/Pikafish
 SHA256 = "41952bbfe2520faceb5902c69e6ab4845cc999841d2b49a95cc1be7867a25e5b"
 BUILD = Path(__file__).resolve().parent / "build"
 
-# macOS is a fat binary. Windows and Linux ARM64 must be built from the same
-# upstream source revision separately. The Android ARM64 binary uses Bionic.
+# Use the upstream macOS binary only on Apple Silicon. Its Intel dispatcher
+# looks in __DATA for initializers placed in __DATA_CONST. The workflow builds
+# Intel macOS, Windows ARM64 and Linux ARM64 from the same pinned revision.
 FILES = {
     "Pikafish-Windows-x86-64-universal.exe": ("windows-x64/pikafish.exe",),
     "Pikafish-Linux-x86-64-universal": ("linux-x64/pikafish",),
-    "Pikafish-MacOS-universal": ("macos-x64/pikafish", "macos-arm64/pikafish"),
+    "Pikafish-MacOS-universal": ("macos-arm64/pikafish",),
     "pikafish.nnue": ("pikafish.nnue",),
     "Copying.txt": ("Copying.txt",),
     "NNUE-License.md": ("NNUE-License.md",),
